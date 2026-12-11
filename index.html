@@ -1,0 +1,1830 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>四角辯論即時投票系統 · Firebase 即時版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* 四角陣營徽章平滑移動與變色動畫 */
+    .corner-badge {
+      transition: left 0.75s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  top 0.75s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  background-color 0.4s ease,
+                  transform 0.3s ease;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== 頂部導覽與即時連線狀態列 ==================== -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <button id="btn-go-home" type="button" class="flex items-center gap-2 text-left group">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-lg shadow-sm group-hover:bg-indigo-700 transition">
+            四
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">四角辯論即時投票系統</h1>
+            <div class="flex items-center gap-1.5 text-xs">
+              <span id="conn-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="conn-text" class="text-slate-500 font-medium">連線 Firebase 雲端即時服務中...</span>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      <div id="header-right" class="flex items-center gap-2">
+        <span id="header-sync-pill" class="hidden px-2.5 py-1 rounded-xl bg-amber-50 text-amber-700 font-bold text-xs border border-amber-200">
+          ⏳ 寫入雲端中...
+        </span>
+        <span id="header-session-badge" class="hidden px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-xs sm:text-sm border border-indigo-100">
+          場次：<span id="header-session-code" class="tracking-widest font-black">----</span>
+        </span>
+        <span id="header-role-badge" class="hidden px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm border border-slate-200">
+        </span>
+        <button id="btn-leave-session" type="button" class="hidden px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 text-xs sm:text-sm font-bold transition">
+          返回首頁
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 主內容容器 ==================== -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 sm:py-8">
+
+    <!-- Firebase 設定提示條（僅在部署外部環境但尚未填入 Firebase Config 時顯示） -->
+    <div id="config-warning-banner" class="hidden mb-6 bg-amber-50 border border-amber-300 rounded-2xl p-4 text-sm text-amber-900">
+      <div class="font-extrabold mb-1">⚠️ 尚未偵測到您的 Firebase 設定金鑰（目前以單機預覽模式運作）</div>
+      <p class="text-xs sm:text-sm leading-relaxed">
+        若您已將此網頁部署到 EZPage、GitHub Pages 或 Cloudflare Pages，請打開 HTML 檔案找到 <code>USER_FIREBASE_CONFIG</code>，貼入您的 Firebase 專案設定即可啟用多台平板毫秒級即時同步。
+      </p>
+    </div>
+
+    <!-- ==================== 視圖 1：首頁（教師開局 / 學生加入 / QR Code） ==================== -->
+    <section id="view-home" class="space-y-6">
+      <div class="text-center max-w-2xl mx-auto mb-6">
+        <span class="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold mb-3 border border-indigo-100">
+          Four Corners Debate · Firebase 毫秒級即時推播版
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-black text-slate-900 mb-2">立場表態 ➔ 傾聽交流 ➔ 反思修正</h2>
+        <p class="text-sm sm:text-base text-slate-600">請選擇「學生組別加入」或由「教師建立辯論場次」開始課堂活動。</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- 左側：學生加入卡片 -->
+        <div class="lg:col-span-5 bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200">
+          <div class="flex items-center gap-3 mb-5">
+            <div class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl font-bold">
+              🙋
+            </div>
+            <div>
+              <h3 class="text-lg font-extrabold text-slate-900">學生組別加入</h3>
+              <p class="text-xs text-slate-500">輸入老師大螢幕上的 4 碼場次代碼</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-sm font-bold text-slate-700 mb-1.5">場次代碼（4 碼英數）</label>
+              <input id="input-student-code" type="text" maxlength="6" placeholder="例如：A7K2"
+                class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 text-center text-2xl font-black tracking-widest uppercase text-slate-800 focus:border-emerald-500 outline-none transition">
+            </div>
+            <button id="btn-student-join" type="button"
+              class="w-full py-3.5 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-extrabold text-base shadow-sm transition">
+              進入場次選擇組別 ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- 右側：教師建立或返回場次 -->
+        <div class="lg:col-span-7 bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between gap-2 mb-5">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-xl font-bold">
+                👩‍🏫
+              </div>
+              <div>
+                <h3 class="text-lg font-extrabold text-slate-900">教師／主持人控台</h3>
+                <p class="text-xs text-slate-500">建立新辯論議題或回到進行中的場次</p>
+              </div>
+            </div>
+            <div class="flex bg-slate-100 p-1 rounded-xl text-xs font-bold">
+              <button id="tab-teacher-create" type="button" class="px-3 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition">建立新場次</button>
+              <button id="tab-teacher-resume" type="button" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">返回舊場次</button>
+            </div>
+          </div>
+
+          <!-- 建立新場次表單 -->
+          <div id="panel-teacher-create" class="space-y-4">
+            <div>
+              <label class="block text-sm font-bold text-slate-700 mb-1.5">本次辯論題目</label>
+              <input id="input-topic" type="text" value="學校是否應該全面開放學生在校園內自由使用手機？"
+                placeholder="請輸入本次要討論的辯論議題..."
+                class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 text-base text-slate-800 focus:border-indigo-500 outline-none transition">
+            </div>
+            <div>
+              <label class="block text-sm font-bold text-slate-700 mb-1.5">教師控台密碼（4 位數字，防止學生誤入）</label>
+              <input id="input-pin" type="text" maxlength="8" value="1234" placeholder="1234"
+                class="w-full sm:w-48 px-4 py-3 rounded-2xl border-2 border-slate-200 text-base font-bold tracking-widest text-slate-800 focus:border-indigo-500 outline-none transition">
+            </div>
+            <button id="btn-create-session" type="button"
+              class="w-full py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-extrabold text-base shadow-sm transition">
+              建立場次並開啟控台
+            </button>
+          </div>
+
+          <!-- 返回舊場次表單 -->
+          <div id="panel-teacher-resume" class="hidden space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1.5">既有場次代碼</label>
+                <input id="input-resume-code" type="text" maxlength="6" placeholder="例如：A7K2"
+                  class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 text-base font-black uppercase tracking-widest text-slate-800 focus:border-indigo-500 outline-none">
+              </div>
+              <div>
+                <label class="block text-sm font-bold text-slate-700 mb-1.5">教師控台密碼</label>
+                <input id="input-resume-pin" type="password" maxlength="8" placeholder="預設 1234"
+                  class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 text-base font-bold text-slate-800 focus:border-indigo-500 outline-none">
+              </div>
+            </div>
+            <button id="btn-resume-session" type="button"
+              class="w-full py-3.5 px-6 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-base shadow-sm transition">
+              驗證並進入教師控台
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 首頁網址 QR Code 區塊 -->
+      <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200">
+        <div class="flex flex-col md:flex-row items-center gap-6">
+          <div class="shrink-0 flex flex-col items-center">
+            <button id="btn-enlarge-home-qr" type="button" title="點擊放大投影"
+              class="p-3 bg-white rounded-2xl border-2 border-slate-200 hover:border-indigo-400 shadow-sm transition group relative">
+              <img id="home-qr-img" src="" alt="首頁網址 QR Code" class="w-36 h-36 rounded-lg object-contain">
+              <span class="mt-1.5 block text-xs font-bold text-indigo-600 group-hover:underline">🔍 點擊放大投影</span>
+            </button>
+          </div>
+          <div class="flex-1 w-full space-y-3 text-center md:text-left">
+            <div>
+              <h3 class="text-lg font-extrabold text-slate-900">📱 首頁網址 QR Code（方便學生平板掃描登入）</h3>
+              <p class="text-xs sm:text-sm text-slate-600 mt-1">
+                部署在 EZPage、GitHub Pages 或 Cloudflare Pages 後，系統會自動抓取目前網頁網址產生 QR Code；您也可以自行修改下方網址並點擊更新。
+              </p>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="input-home-qr-url" type="url" placeholder="輸入網頁公開網址..."
+                class="flex-1 px-4 py-2.5 rounded-xl border-2 border-slate-200 text-sm text-slate-800 focus:border-indigo-500 outline-none">
+              <button id="btn-update-home-qr" type="button"
+                class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition shrink-0">
+                更新 QR Code
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 視圖 2：教師控台 ==================== -->
+    <section id="view-teacher" class="hidden space-y-6">
+      <!-- 場次資訊與快捷工具列 -->
+      <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2 mb-1.5">
+              <span class="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs font-black tracking-widest">
+                代碼：<span id="tc-session-code">----</span>
+              </span>
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                ⚡ Firestore 即時推播連線中（免手動重新整理）
+              </span>
+            </div>
+            <h2 id="tc-topic-title" class="text-xl sm:text-2xl font-black text-slate-900">辯論題目載入中...</h2>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-tc-qr" type="button"
+              class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs sm:text-sm font-bold border border-indigo-200 transition">
+              📱 學生連線 QR Code
+            </button>
+            <button id="btn-tc-demo" type="button"
+              class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs sm:text-sm font-bold border border-amber-200 transition">
+              ⚡ 模擬填入 8 組測試資料
+            </button>
+            <button id="btn-tc-export" type="button"
+              class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs sm:text-sm font-bold border border-emerald-200 transition">
+              📥 匯出 CSV 報表
+            </button>
+          </div>
+        </div>
+
+        <!-- 6 階段進度切換列 -->
+        <div class="mt-6 pt-5 border-t border-slate-100">
+          <div class="text-xs font-bold text-slate-500 mb-2.5">課堂階段控管（點擊瞬間推播至 8 台學生平板）：</div>
+          <div id="tc-stage-buttons" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <!-- 由 JS 動態產生 0~5 階段按鈕 -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 8 組即時作答狀態儀表板 -->
+      <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 class="text-base sm:text-lg font-extrabold text-slate-900">📊 8 組即時連線與作答狀態</h3>
+          <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
+            <span>🟢 已完成</span>
+            <span>⚪ 未完成</span>
+          </div>
+        </div>
+        <div id="tc-group-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <!-- 由 JS 渲染 1~8 組狀態卡片 -->
+        </div>
+      </div>
+
+      <!-- 教師控台：依目前階段顯示對應大螢幕投影視圖 -->
+      <div id="tc-stage-content" class="space-y-6">
+        <!-- 動態渲染 -->
+      </div>
+    </section>
+
+    <!-- ==================== 視圖 3：學生組別操作端 ==================== -->
+    <section id="view-student" class="hidden max-w-3xl mx-auto space-y-6">
+      <!-- 學生端上方議題卡 -->
+      <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <span id="st-stage-badge" class="px-3 py-1 rounded-xl bg-indigo-600 text-white text-xs font-bold">
+            目前階段載入中...
+          </span>
+          <span id="st-group-badge" class="px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-black">
+            尚未選擇組別
+          </span>
+        </div>
+        <h2 id="st-topic-title" class="text-lg sm:text-xl font-black text-slate-900">辯論題目載入中...</h2>
+      </div>
+
+      <!-- 學生階段 0：選擇組別（1~8 組下拉選單） -->
+      <div id="st-panel-login" class="hidden bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
+        <div class="text-center">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-2xl mb-3">
+            👥
+          </div>
+          <h3 class="text-xl font-black text-slate-900">步驟一：登錄組別</h3>
+          <p class="text-sm text-slate-500 mt-1">請從下方下拉選單選擇你們的組別（已由其他平板登入的組別將自動鎖定）</p>
+        </div>
+
+        <div class="max-w-sm mx-auto space-y-4">
+          <select id="st-group-select"
+            class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 text-base font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none">
+            <option value="">-- 請選擇第 1～8 組 --</option>
+          </select>
+          <button id="btn-st-claim-group" type="button"
+            class="w-full py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-sm transition">
+            確認登錄此組別
+          </button>
+        </div>
+      </div>
+
+      <!-- 學生等待老師開放階段 1 畫面 -->
+      <div id="st-panel-wait0" class="hidden bg-white rounded-3xl p-8 text-center shadow-sm border border-slate-200 space-y-3">
+        <div class="text-4xl">✅</div>
+        <h3 class="text-xl font-black text-slate-900">組別登錄成功！</h3>
+        <p class="text-sm sm:text-base text-slate-600">請稍候，等待老師在控台開啟「<strong>1. 首次投票</strong>」後，畫面將瞬間自動切換。</p>
+      </div>
+
+      <!-- 學生階段 1：第一次投票與理由 -->
+      <div id="st-panel-stage1" class="hidden bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200">
+        <div class="mb-5">
+          <span class="text-xs font-extrabold text-indigo-600 uppercase tracking-wider">Stage 1</span>
+          <h3 class="text-xl font-black text-slate-900 mt-0.5">第一次投票與立場理由</h3>
+          <p class="text-sm text-slate-500 mt-1">請全組討論後，點選你們目前的立場並寫下理由。</p>
+        </div>
+
+        <div id="st-vote1-cards" class="grid grid-cols-2 gap-3 sm:gap-4 mb-6"></div>
+
+        <div class="space-y-2 mb-6">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="block text-base font-bold text-slate-800">寫下你們投票的理由</label>
+            <button id="btn-insert-tpl-s1" type="button"
+              class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 transition">
+              ✨ 帶入提示句型
+            </button>
+          </div>
+          <div class="text-xs sm:text-sm text-slate-600 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 leading-relaxed">
+            <span class="font-bold text-indigo-600">提示句型：</span>我們這組投......，是因為我們最在乎......，理由是......。
+          </div>
+          <textarea id="st-reason1-input" rows="4" placeholder="我們這組投......，是因為我們最在乎......，理由是......。"
+            class="w-full p-4 rounded-2xl border-2 border-slate-200 text-base text-slate-800 focus:border-indigo-500 outline-none resize-none"></textarea>
+        </div>
+
+        <button id="btn-st-submit-s1" type="button"
+          class="w-full py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-sm transition">
+          送出第一次投票與理由
+        </button>
+        <p id="st-s1-saved-msg" class="hidden mt-3 text-center text-sm font-bold text-emerald-600">
+          ✅ 已儲存送出！在老師切換到下一階段前，仍可修改後重新送出。
+        </p>
+      </div>
+
+      <!-- 學生階段 2：觀摩與填寫印象最深刻的意見 -->
+      <div id="st-panel-stage2" class="hidden space-y-5">
+        <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-extrabold text-slate-900">📖 各組第一次投票立場與理由總覽（供查閱參考）</h3>
+            <button id="btn-toggle-ref-s1" type="button" class="text-xs font-bold text-indigo-600 hover:underline">收合／展開</button>
+          </div>
+          <div id="st-ref-s1-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200 space-y-5">
+          <div>
+            <span class="text-xs font-extrabold text-indigo-600 uppercase tracking-wider">Stage 2</span>
+            <h3 class="text-xl font-black text-slate-900 mt-0.5">聽到印象最深刻的意見</h3>
+            <p class="text-sm text-slate-500 mt-1">聽完各組發表後，請選出讓你們印象最深刻的組別（已自動排除自己組別）。</p>
+          </div>
+
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1.5">印象最深刻的是第幾組？</label>
+            <select id="st-imp-group-select"
+              class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 text-base font-bold text-slate-800 bg-white focus:border-indigo-500 outline-none">
+              <option value="">-- 請選擇組別 --</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1.5">他們提出什麼意見讓你們印象深刻？</label>
+            <textarea id="st-imp-opinion-input" rows="3" placeholder="簡述該組提出的核心觀點或論據..."
+              class="w-full p-4 rounded-2xl border-2 border-slate-200 text-base text-slate-800 focus:border-indigo-500 outline-none resize-none"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-sm font-bold text-slate-700 mb-1.5">覺得印象深刻的理由是...</label>
+            <textarea id="st-imp-reason-input" rows="3" placeholder="為什麼這個觀點打動了你們，或是讓你們開始重新思考？"
+              class="w-full p-4 rounded-2xl border-2 border-slate-200 text-base text-slate-800 focus:border-indigo-500 outline-none resize-none"></textarea>
+          </div>
+
+          <button id="btn-st-submit-s2" type="button"
+            class="w-full py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-sm transition">
+            送出印象最深刻的意見
+          </button>
+          <p id="st-s2-saved-msg" class="hidden text-center text-sm font-bold text-emerald-600">
+            ✅ 已儲存送出！等待老師開啟「3. 印象意見總覽」。
+          </p>
+        </div>
+      </div>
+
+      <!-- 學生階段 3：各組印象最深刻意見的結果總覽 -->
+      <div id="st-panel-stage3" class="hidden space-y-5">
+        <div class="bg-indigo-50 border border-indigo-200 rounded-3xl p-5 text-indigo-900">
+          <div class="text-xs font-extrabold text-indigo-600 uppercase tracking-wider">Stage 3 · 二次投票前觀摩</div>
+          <h3 class="text-xl font-black mt-0.5">🌟 全班「印象最深刻意見」結果總覽</h3>
+          <p class="text-sm text-indigo-800 mt-1">請各組在進行第二次投票前，先看看大家覺得最有說服力的觀點是什麼！</p>
+        </div>
+        <div id="st-stage3-overview-container" class="space-y-5"></div>
+      </div>
+
+      <!-- 學生階段 4：第二次投票與反思 -->
+      <div id="st-panel-stage4" class="hidden bg-white rounded-3xl p-6 sm:p-7 shadow-sm border border-slate-200">
+        <div class="mb-5">
+          <span class="text-xs font-extrabold text-indigo-600 uppercase tracking-wider">Stage 4</span>
+          <h3 class="text-xl font-black text-slate-900 mt-0.5">第二次投票與立場反思</h3>
+          <p id="st-vote1-reminder" class="text-sm font-bold text-slate-600 mt-1"></p>
+        </div>
+
+        <div id="st-vote2-cards" class="grid grid-cols-2 gap-3 sm:gap-4 mb-6"></div>
+
+        <div class="space-y-2 mb-6">
+          <label id="st-reason2-prompt" class="block text-base font-bold text-indigo-700 bg-indigo-50 p-3.5 rounded-xl border border-indigo-100">
+            請先選擇上方的第二次投票立場...
+          </label>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-600 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 leading-relaxed">
+            <div><span class="font-bold text-indigo-600">提示句型：</span>我們這組的立場決定：□維持立場  □調整為......，因為......。</div>
+            <button id="btn-insert-tpl-s4" type="button"
+              class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 transition shrink-0">
+              ✨ 帶入提示句型
+            </button>
+          </div>
+          <textarea id="st-reason2-input" rows="4" placeholder="我們這組的立場決定：□維持立場  □調整為......，因為......。"
+            class="w-full p-4 rounded-2xl border-2 border-slate-200 text-base text-slate-800 focus:border-indigo-500 outline-none resize-none"></textarea>
+        </div>
+
+        <button id="btn-st-submit-s4" type="button"
+          class="w-full py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-sm transition">
+          送出第二次投票與反思理由
+        </button>
+        <p id="st-s4-saved-msg" class="hidden mt-3 text-center text-sm font-bold text-emerald-600">
+          ✅ 已儲存送出！等待老師開啟「5. 結果總覽」揭曉全班立場變化。
+        </p>
+      </div>
+
+      <!-- 學生階段 5：全班結果總覽 -->
+      <div id="st-panel-stage5" class="hidden space-y-6">
+        <div id="st-stage5-results-container" class="space-y-6"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== 通用彈出視窗（確認框 / QR Code 放大） ==================== -->
+  <div id="modal-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modal-box" class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-title" class="text-lg font-black text-slate-900">提示</h3>
+        <button id="modal-close-x" type="button" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold">✕</button>
+      </div>
+      <div id="modal-body" class="text-sm text-slate-600"></div>
+      <div id="modal-actions" class="flex justify-end gap-2 pt-2"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 右下角輕提示 Toast ==================== -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== Firebase Firestore 即時核心邏輯 ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // ★ 部署至 EZPage / GitHub Pages / Cloudflare Pages 時，請將您的 Firebase 設定貼在下方 ★
+    // =========================================================================
+    const USER_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyCZN109bPBwyHdIxkPe-kHXAzpKI9l_h4E",
+      authDomain: "four-corners-debate-8bfe0.firebaseapp.com",
+      projectId: "four-corners-debate-8bfe0",
+      storageBucket: "four-corners-debate-8bfe0.firebasestorage.app",
+      messagingSenderId: "1080568651735",
+      appId: "1:1080568651735:web:73948b1c67763091c2f592",
+    };
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'four-corners-debate-v1';
+
+    // 判斷使用環境內建設定或使用者自訂 Firebase 設定
+    let activeFirebaseConfig = null;
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      try {
+        activeFirebaseConfig = JSON.parse(__firebase_config);
+      } catch (e) {
+        activeFirebaseConfig = null;
+      }
+    } else if (USER_FIREBASE_CONFIG.apiKey && USER_FIREBASE_CONFIG.apiKey !== 'YOUR_API_KEY') {
+      activeFirebaseConfig = USER_FIREBASE_CONFIG;
+    }
+
+    // -------------------- 常數與設定 --------------------
+    const STANCES = {
+      4: { id: 4, label: '非常贊成', short: '非常贊成', bg: 'bg-emerald-50', border: 'border-emerald-500', text: 'text-emerald-800', badge: 'bg-emerald-600 text-white' },
+      3: { id: 3, label: '大部分贊成', short: '大部分贊成', bg: 'bg-teal-50', border: 'border-teal-500', text: 'text-teal-800', badge: 'bg-teal-500 text-white' },
+      2: { id: 2, label: '大部分反對', short: '大部分反對', bg: 'bg-amber-50', border: 'border-amber-500', text: 'text-amber-800', badge: 'bg-amber-500 text-white' },
+      1: { id: 1, label: '非常反對', short: '非常反對', bg: 'bg-rose-50', border: 'border-rose-500', text: 'text-rose-800', badge: 'bg-rose-600 text-white' }
+    };
+
+    const STAGES = [
+      { id: 0, title: '0. 組別登入', desc: '學生平板登入第 1～8 組' },
+      { id: 1, title: '1. 首次投票', desc: '立場表態與寫下理由' },
+      { id: 2, title: '2. 觀摩回饋', desc: '寫下印象最深刻的意見' },
+      { id: 3, title: '3. 印象意見總覽', desc: '全班觀摩最具說服力的意見' },
+      { id: 4, title: '4. 二次投票', desc: '最終立場表態與反思理由' },
+      { id: 5, title: '5. 結果總覽', desc: '四角陣營移動與變化報表' }
+    ];
+
+    // -------------------- 應用程式狀態 --------------------
+    let fbApp = null;
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let useFirestore = false;
+    let unsubscribeSession = null;
+
+    let currentRole = null; // 'teacher' | 'student' | null
+    let currentSessionId = null;
+    let currentSession = null;
+    let currentGroups = {};
+    let myGroupNumber = null;
+    let myDeviceToken = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : ('DEV_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now());
+
+    let draftVote1 = null;
+    let draftVote2 = null;
+    let lastRenderedStudentStage = null;
+    let activeMapRound = 2;
+
+    // 單機備援資料庫（僅當外部尚未填入 Firebase 金鑰時使用）
+    const localDB = {};
+
+    // -------------------- DOM 快捷與工具函式 --------------------
+    const $ = (id) => document.getElementById(id);
+
+    function setSyncIndicator(active) {
+      const el = $('header-sync-pill');
+      if (!el) return;
+      el.classList.toggle('hidden', !active);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = $('toast-container');
+      const el = document.createElement('div');
+      const colorCls = type === 'error'
+        ? 'bg-rose-600 text-white'
+        : (type === 'success' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-white');
+      el.className = `px-4 py-3 rounded-2xl shadow-lg text-sm font-bold pointer-events-auto transition-all duration-300 ${colorCls}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    function openModal(title, bodyHtml, actions = []) {
+      $('modal-title').textContent = title;
+      $('modal-body').innerHTML = bodyHtml;
+      const actEl = $('modal-actions');
+      actEl.innerHTML = '';
+      actions.forEach((act) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = act.label;
+        btn.className = act.className || 'px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition';
+        btn.onclick = () => {
+          closeModal();
+          if (act.onClick) act.onClick();
+        };
+        actEl.appendChild(btn);
+      });
+      $('modal-overlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      $('modal-overlay').classList.add('hidden');
+    }
+
+    function createEmptyGroupsMap() {
+      const groups = {};
+      for (let g = 1; g <= 8; g++) {
+        groups[String(g)] = {
+          group_number: g,
+          is_claimed: false,
+          device_token: '',
+          vote_1: null,
+          reason_1: '',
+          impressive_group: null,
+          impressive_opinion: '',
+          impressive_reason: '',
+          vote_2: null,
+          reason_2: ''
+        };
+      }
+      return groups;
+    }
+
+    // Firestore 嚴格公開路徑：/artifacts/{appId}/public/data/fc_sessions/{sessionId}
+    function getSessionDocRef(sessionId) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'fc_sessions', String(sessionId).trim().toUpperCase());
+    }
+
+    // -------------------- Firestore 資料庫操作封裝 --------------------
+    const DB = {
+      async createSession(topic, pin) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let sid = '';
+        for (let i = 0; i < 4; i++) sid += chars.charAt(Math.floor(Math.random() * chars.length));
+
+        const docData = {
+          session_id: sid,
+          topic: String(topic),
+          current_stage: 0,
+          teacher_pin: String(pin),
+          created_at: Date.now(),
+          groups: createEmptyGroupsMap()
+        };
+
+        if (useFirestore) {
+          if (!currentUser) throw new Error('尚未完成雲端身分驗證，請稍候重試');
+          await setDoc(getSessionDocRef(sid), docData);
+        } else {
+          localDB[sid] = JSON.parse(JSON.stringify(docData));
+        }
+        return docData;
+      },
+
+      async getSessionOnce(sessionId) {
+        const cleanId = String(sessionId || '').trim().toUpperCase();
+        if (useFirestore) {
+          if (!currentUser) throw new Error('尚未完成雲端身分驗證');
+          const snap = await getDoc(getSessionDocRef(cleanId));
+          if (!snap.exists()) throw new Error('找不到此場次代碼，請確認代碼是否正確');
+          return snap.data();
+        } else {
+          if (!localDB[cleanId]) throw new Error('找不到此場次代碼（單機預覽模式請先由教師端建立場次）');
+          return JSON.parse(JSON.stringify(localDB[cleanId]));
+        }
+      },
+
+      subscribeSession(sessionId, onUpdate, onErr) {
+        if (unsubscribeSession) {
+          unsubscribeSession();
+          unsubscribeSession = null;
+        }
+        const cleanId = String(sessionId || '').trim().toUpperCase();
+        if (useFirestore) {
+          if (!currentUser) return;
+          unsubscribeSession = onSnapshot(
+            getSessionDocRef(cleanId),
+            (snap) => {
+              if (snap.exists()) onUpdate(snap.data());
+            },
+            (err) => {
+              console.error('Firestore 監聽錯誤:', err);
+              if (onErr) onErr(err.message || '即時同步連線中斷');
+            }
+          );
+        } else if (localDB[cleanId]) {
+          onUpdate(JSON.parse(JSON.stringify(localDB[cleanId])));
+        }
+      },
+
+      async updateStage(sessionId, newStage) {
+        const cleanId = String(sessionId || '').trim().toUpperCase();
+        if (useFirestore) {
+          if (!currentUser) throw new Error('尚未完成雲端身分驗證');
+          await updateDoc(getSessionDocRef(cleanId), {
+            current_stage: Number(newStage),
+            updated_at: Date.now()
+          });
+        } else if (localDB[cleanId]) {
+          localDB[cleanId].current_stage = Number(newStage);
+          applyIncomingDoc(localDB[cleanId]);
+        }
+      },
+
+      async updateGroupFields(sessionId, groupNumber, payload) {
+        const cleanId = String(sessionId || '').trim().toUpperCase();
+        const gKey = String(groupNumber);
+        if (useFirestore) {
+          if (!currentUser) throw new Error('尚未完成雲端身分驗證');
+          // 使用點語法只更新該組指定欄位，8 台平板同時送出絕不互蓋
+          const patch = { updated_at: Date.now() };
+          Object.keys(payload).forEach((k) => {
+            patch[`groups.${gKey}.${k}`] = payload[k];
+          });
+          await updateDoc(getSessionDocRef(cleanId), patch);
+        } else if (localDB[cleanId] && localDB[cleanId].groups[gKey]) {
+          Object.assign(localDB[cleanId].groups[gKey], payload);
+          applyIncomingDoc(localDB[cleanId]);
+        }
+      },
+
+      async replaceAllGroups(sessionId, groupsMap) {
+        const cleanId = String(sessionId || '').trim().toUpperCase();
+        if (useFirestore) {
+          if (!currentUser) throw new Error('尚未完成雲端身分驗證');
+          await updateDoc(getSessionDocRef(cleanId), {
+            groups: groupsMap,
+            updated_at: Date.now()
+          });
+        } else if (localDB[cleanId]) {
+          localDB[cleanId].groups = JSON.parse(JSON.stringify(groupsMap));
+          applyIncomingDoc(localDB[cleanId]);
+        }
+      }
+    };
+
+    // -------------------- 立場變化分析與統計輔助 --------------------
+    function analyzeChange(v1, v2) {
+      if (!v1 || !v2) return { type: 'pending', label: '尚未完成', badge: 'bg-slate-100 text-slate-500' };
+      if (v1 === v2) return { type: 'same', label: '立場未變', badge: 'bg-slate-200 text-slate-700' };
+      const crossed = (v1 >= 3 && v2 <= 2) || (v1 <= 2 && v2 >= 3);
+      if (crossed) return { type: 'flip', label: '立場反轉（跨陣營）', badge: 'bg-rose-100 text-rose-700 border border-rose-200' };
+      return { type: 'shift', label: '立場微調', badge: 'bg-blue-100 text-blue-700 border border-blue-200' };
+    }
+
+    function computeImpressiveRanking(groups) {
+      const counts = {};
+      for (let g = 1; g <= 8; g++) counts[g] = 0;
+      for (let i = 1; i <= 8; i++) {
+        const row = groups[String(i)];
+        if (row && row.impressive_group && counts[row.impressive_group] !== undefined) {
+          counts[row.impressive_group]++;
+        }
+      }
+      const arr = [];
+      for (let k = 1; k <= 8; k++) {
+        if (counts[k] > 0) arr.push({ group: k, count: counts[k] });
+      }
+      arr.sort((a, b) => b.count - a.count || a.group - b.group);
+      return arr;
+    }
+
+    // -------------------- 共用視覺化元件產生器 --------------------
+    function buildImpressiveOverviewHtml(groups) {
+      const ranking = computeImpressiveRanking(groups);
+      let rankHtml = '';
+      if (ranking.length === 0) {
+        rankHtml = '<p class="text-sm text-slate-500">目前尚未有組別送出印象最深刻的意見。</p>';
+      } else {
+        rankHtml = '<div class="flex flex-wrap gap-2.5">' + ranking.map((item, idx) => {
+          const medal = idx === 0 ? '🏆 ' : (idx === 1 ? '🥈 ' : (idx === 2 ? '🥉 ' : '👍 '));
+          const cls = idx === 0 ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-white text-slate-800 border-slate-200';
+          return `<div class="px-4 py-2 rounded-2xl border font-extrabold text-sm shadow-sm ${cls}">${medal}第 ${item.group} 組 <span class="ml-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-xs">${item.count} 票</span></div>`;
+        }).join('') + '</div>';
+      }
+
+      let cardsHtml = '';
+      for (let g = 1; g <= 8; g++) {
+        const d = groups[String(g)] || {};
+        if (d.impressive_group) {
+          cardsHtml += `
+            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-black">第 ${g} 組回饋</span>
+                <span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold">印象最深刻：第 ${d.impressive_group} 組</span>
+              </div>
+              <div class="bg-slate-50 rounded-xl p-3 text-sm text-slate-800">
+                <div class="text-xs font-bold text-slate-500 mb-1">聽到的關鍵意見：</div>
+                <div class="leading-relaxed">${escapeHtml(d.impressive_opinion || '（未填寫）')}</div>
+              </div>
+              <div class="bg-indigo-50/60 rounded-xl p-3 text-sm text-slate-800">
+                <div class="text-xs font-bold text-indigo-600 mb-1">印象深刻的理由：</div>
+                <div class="leading-relaxed">${escapeHtml(d.impressive_reason || '（未填寫）')}</div>
+              </div>
+            </div>`;
+        } else {
+          cardsHtml += `
+            <div class="bg-slate-50 rounded-2xl p-4 border border-dashed border-slate-200 flex items-center justify-between text-slate-400 text-sm font-bold">
+              <span>第 ${g} 組</span><span>尚未送出回饋</span>
+            </div>`;
+        }
+      }
+
+      return `
+        <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-3">
+          <h4 class="text-base font-extrabold text-slate-900">🏆 最受肯定組別人氣統計（被提及次數）</h4>
+          ${rankHtml}
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${cardsHtml}</div>
+      `;
+    }
+
+    function buildFinalResultsHtml(groups, containerPrefix) {
+      const ranking = computeImpressiveRanking(groups);
+      let flipCount = 0, shiftCount = 0, sameCount = 0;
+      for (let g = 1; g <= 8; g++) {
+        const d = groups[String(g)] || {};
+        const ch = analyzeChange(d.vote_1, d.vote_2);
+        if (ch.type === 'flip') flipCount++;
+        else if (ch.type === 'shift') shiftCount++;
+        else if (ch.type === 'same') sameCount++;
+      }
+
+      const rankPills = ranking.length === 0
+        ? '<span class="text-sm text-slate-400">尚無回饋紀錄</span>'
+        : ranking.slice(0, 3).map((item, idx) => {
+            const icon = idx === 0 ? '🏆' : (idx === 1 ? '🥈' : '🥉');
+            return `<span class="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-extrabold text-sm">${icon} 第 ${item.group} 組（${item.count} 組推薦）</span>`;
+          }).join('');
+
+      let rowsHtml = '';
+      for (let i = 1; i <= 8; i++) {
+        const row = groups[String(i)] || {};
+        const s1 = STANCES[row.vote_1];
+        const s2 = STANCES[row.vote_2];
+        const change = analyzeChange(row.vote_1, row.vote_2);
+        rowsHtml += `
+          <tr class="border-b border-slate-100 hover:bg-slate-50/70 align-top">
+            <td class="py-3.5 px-3 font-black text-slate-900 whitespace-nowrap">第 ${i} 組</td>
+            <td class="py-3.5 px-3 whitespace-nowrap">
+              ${s1 ? `<span class="px-2.5 py-1 rounded-lg text-xs font-bold ${s1.badge}">${s1.label}</span>` : '<span class="text-xs text-slate-400">未投</span>'}
+              <span class="mx-1 text-slate-400 font-bold">➔</span>
+              ${s2 ? `<span class="px-2.5 py-1 rounded-lg text-xs font-bold ${s2.badge}">${s2.label}</span>` : '<span class="text-xs text-slate-400">未投</span>'}
+            </td>
+            <td class="py-3.5 px-3 whitespace-nowrap">
+              <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold ${change.badge}">${change.label}</span>
+            </td>
+            <td class="py-3.5 px-3 text-xs sm:text-sm text-slate-700 min-w-[220px]">
+              <div class="mb-1"><span class="font-bold text-slate-500">一投：</span>${escapeHtml(row.reason_1 || '—')}</div>
+              <div><span class="font-bold text-indigo-600">二投反思：</span>${escapeHtml(row.reason_2 || '—')}</div>
+            </td>
+          </tr>`;
+      }
+
+      return `
+        <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-lg font-black text-slate-900">🧭 四角陣營立場移動圖</h3>
+              <p class="text-xs text-slate-500">點擊右側按鈕切換「第一次投票」與「第二次投票」，觀察各組的移動軌跡與變色！</p>
+            </div>
+            <div class="inline-flex bg-slate-100 p-1 rounded-2xl border border-slate-200">
+              <button type="button" data-map-round="1" class="btn-map-toggle px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${activeMapRound === 1 ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">第一次投票</button>
+              <button type="button" data-map-round="2" class="btn-map-toggle px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${activeMapRound === 2 ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">第二次投票</button>
+            </div>
+          </div>
+
+          <div id="${containerPrefix}-quadrant-board" class="relative w-full h-[360px] sm:h-[400px] rounded-2xl overflow-hidden border-2 border-slate-200 grid grid-cols-2 grid-rows-2">
+            <div class="bg-emerald-50/70 border-r border-b border-slate-200 p-3 sm:p-4 flex flex-col justify-between">
+              <span class="inline-block self-start px-3 py-1 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-black shadow-sm">非常贊成</span>
+            </div>
+            <div class="bg-teal-50/70 border-b border-slate-200 p-3 sm:p-4 flex flex-col justify-between items-end">
+              <span class="inline-block px-3 py-1 rounded-xl bg-teal-500 text-white text-xs sm:text-sm font-black shadow-sm">大部分贊成</span>
+            </div>
+            <div class="bg-amber-50/70 border-r border-slate-200 p-3 sm:p-4 flex flex-col justify-end">
+              <span class="inline-block self-start px-3 py-1 rounded-xl bg-amber-500 text-white text-xs sm:text-sm font-black shadow-sm">大部分反對</span>
+            </div>
+            <div class="bg-rose-50/70 p-3 sm:p-4 flex flex-col justify-end items-end">
+              <span class="inline-block px-3 py-1 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-black shadow-sm">非常反對</span>
+            </div>
+            <div id="${containerPrefix}-badges-layer" class="absolute inset-0 pointer-events-none"></div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3 text-center pt-1">
+            <div class="p-3 rounded-2xl bg-rose-50 border border-rose-100">
+              <div class="text-xl font-black text-rose-700">${flipCount}</div>
+              <div class="text-xs font-bold text-rose-600 flex items-center justify-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block"></span>立場反轉（跨陣營）</div>
+            </div>
+            <div class="p-3 rounded-2xl bg-blue-50 border border-blue-100">
+              <div class="text-xl font-black text-blue-700">${shiftCount}</div>
+              <div class="text-xs font-bold text-blue-600 flex items-center justify-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>立場微調</div>
+            </div>
+            <div class="p-3 rounded-2xl bg-slate-100 border border-slate-200">
+              <div class="text-xl font-black text-slate-800">${sameCount}</div>
+              <div class="text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-900 inline-block"></span>立場未變</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-3">
+          <h3 class="text-base font-extrabold text-slate-900">🌟 最具說服力組別（印象最深刻排行）</h3>
+          <div class="flex flex-wrap gap-2">${rankPills}</div>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200">
+          <h3 class="text-base sm:text-lg font-extrabold text-slate-900 mb-4">📋 各組立場變化與反思明細表</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead><tr class="border-b-2 border-slate-200 text-xs font-extrabold text-slate-500">
+                <th class="py-2.5 px-3">組別</th>
+                <th class="py-2.5 px-3">首次 ➔ 二次立場</th>
+                <th class="py-2.5 px-3">變化判定</th>
+                <th class="py-2.5 px-3">理由與反思</th>
+              </tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function positionCornerBadges(containerPrefix, groups, round) {
+      const layer = $(`${containerPrefix}-badges-layer`);
+      if (!layer) return;
+
+      const buckets = { 4: [], 3: [], 2: [], 1: [] };
+      for (let g = 1; g <= 8; g++) {
+        const d = groups[String(g)] || {};
+        const v = round === 1 ? d.vote_1 : d.vote_2;
+        if (v && buckets[v]) buckets[v].push(g);
+      }
+
+      const anchors = {
+        4: { cx: 25, cy: 28 },
+        3: { cx: 75, cy: 28 },
+        2: { cx: 25, cy: 72 },
+        1: { cx: 75, cy: 72 }
+      };
+
+      const offsets = [
+        [-10, -7], [0, -7], [10, -7],
+        [-10, 5],  [0, 5],  [10, 5],
+        [-5, 16],  [5, 16]
+      ];
+
+      for (let groupNum = 1; groupNum <= 8; groupNum++) {
+        const badgeId = `${containerPrefix}-badge-g${groupNum}`;
+        let badge = $(badgeId);
+        const gData = groups[String(groupNum)] || {};
+        const voteVal = round === 1 ? gData.vote_1 : gData.vote_2;
+
+        if (!voteVal || !buckets[voteVal]) {
+          if (badge) badge.style.opacity = '0';
+          continue;
+        }
+
+        const idxInBucket = buckets[voteVal].indexOf(groupNum);
+        const anchor = anchors[voteVal];
+        const off = offsets[idxInBucket] || [0, 0];
+
+        // 第二次投票依立場變化著色：立場反轉＝紅色、立場微調＝藍色、立場未變（及第一次投票）＝黑色
+        const change = analyzeChange(gData.vote_1, gData.vote_2);
+        let bgCls = 'bg-slate-900';
+        let ringCls = 'ring-2 ring-white';
+        if (round === 2) {
+          if (change.type === 'flip') {
+            bgCls = 'bg-rose-600';
+            ringCls = 'ring-4 ring-rose-200';
+          } else if (change.type === 'shift') {
+            bgCls = 'bg-blue-600';
+            ringCls = 'ring-4 ring-blue-200';
+          }
+        }
+
+        const badgeCls = `corner-badge absolute -translate-x-1/2 -translate-y-1/2 w-11 h-11 sm:w-12 sm:h-12 rounded-full ${bgCls} text-white font-black text-xs sm:text-sm flex items-center justify-center shadow-lg ${ringCls}`;
+
+        if (!badge) {
+          badge = document.createElement('div');
+          badge.id = badgeId;
+          badge.className = badgeCls;
+          badge.textContent = `第${groupNum}組`;
+          badge.style.left = '50%';
+          badge.style.top = '50%';
+          layer.appendChild(badge);
+          void badge.offsetWidth;
+        } else {
+          badge.className = badgeCls;
+        }
+
+        badge.style.opacity = '1';
+        badge.style.left = `${anchor.cx + off[0]}%`;
+        badge.style.top = `${anchor.cy + off[1]}%`;
+      }
+    }
+
+    function bindMapToggleEvents(containerEl, containerPrefix) {
+      const btns = containerEl.querySelectorAll('.btn-map-toggle');
+      btns.forEach((btn) => {
+        btn.onclick = () => {
+          activeMapRound = Number(btn.getAttribute('data-map-round'));
+          btns.forEach((b) => {
+            const isAct = Number(b.getAttribute('data-map-round')) === activeMapRound;
+            b.className = 'btn-map-toggle px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ' +
+              (isAct ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900');
+          });
+          positionCornerBadges(containerPrefix, currentGroups, activeMapRound);
+        };
+      });
+    }
+
+    // -------------------- 畫面切換與即時資料套用 --------------------
+    function switchView(viewName) {
+      $('view-home').classList.add('hidden');
+      $('view-teacher').classList.add('hidden');
+      $('view-student').classList.add('hidden');
+      $(`view-${viewName}`).classList.remove('hidden');
+
+      if (viewName === 'home') {
+        $('header-session-badge').classList.add('hidden');
+        $('header-role-badge').classList.add('hidden');
+        $('btn-leave-session').classList.add('hidden');
+        setSyncIndicator(false);
+      } else {
+        $('header-session-badge').classList.remove('hidden');
+        $('header-session-code').textContent = currentSessionId || '----';
+        $('header-role-badge').classList.remove('hidden');
+        $('header-role-badge').textContent = viewName === 'teacher'
+          ? '👩‍🏫 教師控台'
+          : (myGroupNumber ? `👥 第 ${myGroupNumber} 組` : '🙋 學生端');
+        $('btn-leave-session').classList.remove('hidden');
+      }
+    }
+
+    function applyIncomingDoc(docData) {
+      currentSession = {
+        session_id: docData.session_id,
+        topic: docData.topic,
+        current_stage: Number(docData.current_stage || 0),
+        teacher_pin: docData.teacher_pin
+      };
+      currentGroups = docData.groups || createEmptyGroupsMap();
+
+      if (currentRole === 'teacher') renderTeacherView();
+      else if (currentRole === 'student') renderStudentView();
+    }
+
+    // -------------------- 渲染教師控台 --------------------
+    function renderTeacherView() {
+      if (!currentSession) return;
+      const stage = Number(currentSession.current_stage);
+      $('tc-session-code').textContent = currentSession.session_id;
+      $('tc-topic-title').textContent = currentSession.topic;
+
+      // 1. 6 階段按鈕列
+      const btnWrap = $('tc-stage-buttons');
+      btnWrap.innerHTML = '';
+      STAGES.forEach((st) => {
+        const isAct = st.id === stage;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'p-3 rounded-2xl text-left border-2 transition active:scale-[0.98] ' +
+          (isAct
+            ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
+            : 'bg-slate-50 hover:bg-indigo-50 border-slate-200 text-slate-700');
+        btn.innerHTML = `<div class="text-xs sm:text-sm font-black">${st.title}</div><div class="text-[11px] mt-0.5 ${isAct ? 'text-indigo-100' : 'text-slate-500'}">${st.desc}</div>`;
+        btn.onclick = async () => {
+          if (st.id === Number(currentSession.current_stage)) return;
+          setSyncIndicator(true);
+          try {
+            await DB.updateStage(currentSessionId, st.id);
+            showToast(`已切換至：${st.title}`, 'success');
+          } catch (err) {
+            showToast(`切換失敗：${err.message}`, 'error');
+          } finally {
+            setSyncIndicator(false);
+          }
+        };
+        btnWrap.appendChild(btn);
+      });
+
+      // 2. 8 組狀態格線
+      const grid = $('tc-group-grid');
+      grid.innerHTML = '';
+      for (let g = 1; g <= 8; g++) {
+        const d = currentGroups[String(g)] || {};
+        const claimed = !!d.is_claimed;
+        const s1Done = !!d.vote_1;
+        const s2Done = !!d.impressive_group;
+        const s4Done = !!d.vote_2;
+
+        const card = document.createElement('div');
+        card.className = 'rounded-2xl p-3.5 border ' + (claimed ? 'bg-white border-indigo-200 shadow-sm' : 'bg-slate-50 border-slate-200');
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-black text-slate-900 text-sm">第 ${g} 組</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${claimed ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}">
+              ${claimed ? '已連線' : '未登入'}
+            </span>
+          </div>
+          <div class="space-y-1 text-xs font-bold text-slate-600 mb-3">
+            <div>${s1Done ? '🟢' : '⚪'} 首次投票${s1Done && STANCES[d.vote_1] ? ` (${STANCES[d.vote_1].short})` : ''}</div>
+            <div>${s2Done ? '🟢' : '⚪'} 印象回饋${s2Done ? ` (推第${d.impressive_group}組)` : ''}</div>
+            <div>${s4Done ? '🟢' : '⚪'} 二次投票${s4Done && STANCES[d.vote_2] ? ` (${STANCES[d.vote_2].short})` : ''}</div>
+          </div>
+          <button type="button" class="btn-reset-group w-full py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-[11px] font-bold transition">
+            🔓 重置連線（保留資料）
+          </button>
+        `;
+
+        card.querySelector('.btn-reset-group').onclick = () => {
+          openModal(`重置第 ${g} 組連線`, `確定要解除第 ${g} 組的平板鎖定嗎？解除後新平板可重新登入該組，原本已填寫的投票與理由會完整保留。`, [
+            { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold' },
+            {
+              label: '確定重置',
+              className: 'px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold',
+              onClick: async () => {
+                setSyncIndicator(true);
+                try {
+                  await DB.updateGroupFields(currentSessionId, g, { is_claimed: false, device_token: '' });
+                  showToast(`已重置第 ${g} 組連線狀態`, 'success');
+                } catch (err) {
+                  showToast(err.message, 'error');
+                } finally {
+                  setSyncIndicator(false);
+                }
+              }
+            }
+          ]);
+        };
+        grid.appendChild(card);
+      }
+
+      // 3. 依階段渲染教師大螢幕投影內容
+      const content = $('tc-stage-content');
+      if (stage === 0) {
+        content.innerHTML = `
+          <div class="bg-indigo-50 border border-indigo-200 rounded-3xl p-6 text-center space-y-2">
+            <div class="text-3xl">📱</div>
+            <h3 class="text-lg font-black text-indigo-900">等待 8 組平板登入中...</h3>
+            <p class="text-sm text-indigo-800">請學生掃描 QR Code 或輸入代碼 <span class="px-2 py-0.5 rounded bg-white font-black tracking-widest">${escapeHtml(currentSession.session_id)}</span> 並選擇組別，完成後請點擊上方「<strong>1. 首次投票</strong>」。</p>
+          </div>`;
+      } else if (stage === 1 || stage === 2) {
+        let listHtml = '';
+        for (let i = 1; i <= 8; i++) {
+          const gd = currentGroups[String(i)] || {};
+          const stObj = STANCES[gd.vote_1];
+          listHtml += `
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-black text-slate-900 text-sm">第 ${i} 組</span>
+                ${stObj ? `<span class="px-2.5 py-1 rounded-lg text-xs font-bold ${stObj.badge}">${stObj.label}</span>` : '<span class="text-xs text-slate-400 font-bold">尚未投票</span>'}
+              </div>
+              <p class="text-sm text-slate-700 leading-relaxed">${escapeHtml(gd.reason_1 || '（尚未填寫首次投票理由）')}</p>
+            </div>`;
+        }
+
+        let stage2FeedbackHtml = '';
+        if (stage === 2) {
+          let submittedCount = 0;
+          for (let c = 1; c <= 8; c++) {
+            if (currentGroups[String(c)] && currentGroups[String(c)].impressive_group) submittedCount++;
+          }
+          stage2FeedbackHtml = `
+            <div class="space-y-4 pt-5 border-t border-slate-200">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-base sm:text-lg font-extrabold text-slate-900">💡 各組「聽到印象最深刻的意見」即時回饋</h3>
+                <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-extrabold">已回傳 ${submittedCount} / 8 組</span>
+              </div>
+              ${buildImpressiveOverviewHtml(currentGroups)}
+            </div>`;
+        }
+
+        content.innerHTML = `
+          <div class="space-y-6">
+            <div class="space-y-3">
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">💬 各組首次投票立場與理由看板</h3>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${listHtml}</div>
+            </div>
+            ${stage2FeedbackHtml}
+          </div>`;
+      } else if (stage === 3) {
+        content.innerHTML = `
+          <div class="space-y-4">
+            <div class="bg-amber-50 border border-amber-200 rounded-3xl p-5">
+              <h3 class="text-lg font-black text-amber-900">🌟 各組「印象最深刻意見」結果總覽（二次投票前觀摩）</h3>
+              <p class="text-sm text-amber-800 mt-1">學生平板目前也同步顯示此總覽畫面。觀摩完畢後，請點擊上方「<strong>4. 二次投票</strong>」。</p>
+            </div>
+            ${buildImpressiveOverviewHtml(currentGroups)}
+          </div>`;
+      } else if (stage === 4) {
+        let v2Html = '';
+        for (let j = 1; j <= 8; j++) {
+          const g2 = currentGroups[String(j)] || {};
+          const st1 = STANCES[g2.vote_1];
+          const st2 = STANCES[g2.vote_2];
+          const chg = analyzeChange(g2.vote_1, g2.vote_2);
+          v2Html += `
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-black text-slate-900 text-sm">第 ${j} 組</span>
+                <span class="px-2 py-0.5 rounded-lg text-xs font-extrabold ${chg.badge}">${chg.label}</span>
+              </div>
+              <div class="text-xs font-bold text-slate-500">
+                ${st1 ? st1.label : '未投'} ➔ ${st2 ? st2.label : '填寫中...'}
+              </div>
+              <p class="text-sm text-slate-700 leading-relaxed">${escapeHtml(g2.reason_2 || '（等待該組送出二次投票反思...）')}</p>
+            </div>`;
+        }
+        content.innerHTML = `
+          <div class="space-y-3">
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">🔄 二次投票即時回傳中（完成後請點「5. 結果總覽」揭曉移動圖）</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${v2Html}</div>
+          </div>`;
+      } else if (stage === 5) {
+        content.innerHTML = buildFinalResultsHtml(currentGroups, 'tc');
+        bindMapToggleEvents(content, 'tc');
+        setTimeout(() => positionCornerBadges('tc', currentGroups, activeMapRound), 40);
+      }
+    }
+
+    // -------------------- 渲染學生端 --------------------
+    function renderStanceCards(containerId, selectedVal, onSelect) {
+      const wrap = $(containerId);
+      wrap.innerHTML = '';
+      [4, 3, 2, 1].forEach((val) => {
+        const st = STANCES[val];
+        const isSel = Number(selectedVal) === val;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'p-4 sm:p-5 rounded-2xl border-2 text-center transition active:scale-[0.98] ' +
+          (isSel
+            ? `${st.bg} ${st.border} ${st.text} ring-2 ring-offset-1 ring-indigo-300 shadow-sm`
+            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50');
+        btn.innerHTML = `
+          <div class="text-base sm:text-lg font-black">${st.label}</div>
+          <div class="text-xs font-bold mt-1 ${isSel ? 'opacity-100' : 'text-slate-400'}">
+            ${isSel ? '✓ 已選擇此立場' : '點擊選擇'}
+          </div>`;
+        btn.onclick = () => onSelect(val);
+        wrap.appendChild(btn);
+      });
+    }
+
+    function updateStage4DynamicPrompt() {
+      const promptEl = $('st-reason2-prompt');
+      const myData = currentGroups[String(myGroupNumber)] || {};
+      if (!draftVote2 || !STANCES[draftVote2]) {
+        promptEl.textContent = '請先選擇上方的第二次投票立場...';
+        return;
+      }
+      if (myData.vote_1 && STANCES[myData.vote_1]) {
+        if (draftVote2 === myData.vote_1) {
+          promptEl.textContent = `你們維持原立場「${STANCES[draftVote2].label}」：是什麼關鍵原因讓你們堅持原本的看法？`;
+        } else {
+          promptEl.textContent = `你們的立場從「${STANCES[myData.vote_1].label}」改變為「${STANCES[draftVote2].label}」：哪個關鍵論點說服了你們？`;
+        }
+      } else {
+        promptEl.textContent = `你們選擇了「${STANCES[draftVote2].label}」：請寫下你們最終決定的理由。`;
+      }
+    }
+
+    function renderStudentView() {
+      if (!currentSession) return;
+      const stage = Number(currentSession.current_stage);
+      const stageInfo = STAGES[stage] || STAGES[0];
+      $('st-topic-title').textContent = currentSession.topic;
+      $('st-stage-badge').textContent = `目前階段：${stageInfo.title}`;
+
+      if (!myGroupNumber) {
+        for (let g = 1; g <= 8; g++) {
+          const gd = currentGroups[String(g)];
+          if (gd && gd.is_claimed && gd.device_token === myDeviceToken) {
+            myGroupNumber = g;
+            break;
+          }
+        }
+      } else {
+        const mine = currentGroups[String(myGroupNumber)];
+        if (mine && !mine.is_claimed && mine.device_token === '') {
+          myGroupNumber = null;
+          showToast('老師已重置此組連線，請重新選擇組別', 'info');
+        }
+      }
+
+      $('st-group-badge').textContent = myGroupNumber ? `第 ${myGroupNumber} 組` : '尚未登錄組別';
+      $('header-role-badge').textContent = myGroupNumber ? `👥 第 ${myGroupNumber} 組` : '🙋 學生端';
+
+      ['st-panel-login', 'st-panel-wait0', 'st-panel-stage1', 'st-panel-stage2', 'st-panel-stage3', 'st-panel-stage4', 'st-panel-stage5'].forEach((id) => {
+        $(id).classList.add('hidden');
+      });
+
+      if (!myGroupNumber) {
+        $('st-panel-login').classList.remove('hidden');
+        const sel = $('st-group-select');
+        const prevVal = sel.value;
+        sel.innerHTML = '<option value="">-- 請選擇第 1～8 組 --</option>';
+        for (let i = 1; i <= 8; i++) {
+          const d = currentGroups[String(i)] || {};
+          const opt = document.createElement('option');
+          opt.value = i;
+          if (d.is_claimed && d.device_token !== myDeviceToken) {
+            opt.disabled = true;
+            opt.textContent = `第 ${i} 組（已有平板登入）`;
+          } else {
+            opt.textContent = `第 ${i} 組`;
+          }
+          sel.appendChild(opt);
+        }
+        if (prevVal) sel.value = prevVal;
+        lastRenderedStudentStage = 'login';
+        return;
+      }
+
+      const myData = currentGroups[String(myGroupNumber)] || {};
+      const stageChanged = lastRenderedStudentStage !== stage;
+
+      if (stage === 0) {
+        $('st-panel-wait0').classList.remove('hidden');
+      } else if (stage === 1) {
+        $('st-panel-stage1').classList.remove('hidden');
+        if (stageChanged) {
+          draftVote1 = myData.vote_1 || null;
+          $('st-reason1-input').value = myData.reason_1 || '';
+        }
+        const handleSelectV1 = (val) => {
+          draftVote1 = val;
+          renderStanceCards('st-vote1-cards', draftVote1, handleSelectV1);
+        };
+        renderStanceCards('st-vote1-cards', draftVote1, handleSelectV1);
+        $('st-s1-saved-msg').classList.toggle('hidden', !myData.vote_1);
+      } else if (stage === 2) {
+        $('st-panel-stage2').classList.remove('hidden');
+        let refHtml = '';
+        for (let r = 1; r <= 8; r++) {
+          const rd = currentGroups[String(r)] || {};
+          const rSt = STANCES[rd.vote_1];
+          refHtml += `
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-black text-slate-900">第 ${r} 組${r === myGroupNumber ? '（本組）' : ''}</span>
+                ${rSt ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${rSt.badge}">${rSt.label}</span>` : '<span class="text-slate-400">未投</span>'}
+              </div>
+              <p class="text-slate-600 leading-relaxed">${escapeHtml(rd.reason_1 || '（尚未填寫理由）')}</p>
+            </div>`;
+        }
+        $('st-ref-s1-list').innerHTML = refHtml;
+
+        if (stageChanged) {
+          const impSel = $('st-imp-group-select');
+          impSel.innerHTML = '<option value="">-- 請選擇組別 --</option>';
+          for (let k = 1; k <= 8; k++) {
+            if (k === myGroupNumber) continue;
+            const opt2 = document.createElement('option');
+            opt2.value = k;
+            opt2.textContent = `第 ${k} 組`;
+            impSel.appendChild(opt2);
+          }
+          impSel.value = myData.impressive_group || '';
+          $('st-imp-opinion-input').value = myData.impressive_opinion || '';
+          $('st-imp-reason-input').value = myData.impressive_reason || '';
+        }
+        $('st-s2-saved-msg').classList.toggle('hidden', !myData.impressive_group);
+      } else if (stage === 3) {
+        $('st-panel-stage3').classList.remove('hidden');
+        $('st-stage3-overview-container').innerHTML = buildImpressiveOverviewHtml(currentGroups);
+      } else if (stage === 4) {
+        $('st-panel-stage4').classList.remove('hidden');
+        const v1St = STANCES[myData.vote_1];
+        $('st-vote1-reminder').textContent = v1St
+          ? `📌 你們第一次投票的立場是：「${v1St.label}」`
+          : '📌 你們尚未有第一次投票紀錄，請直接選擇最終立場。';
+
+        if (stageChanged) {
+          draftVote2 = myData.vote_2 || null;
+          $('st-reason2-input').value = myData.reason_2 || '';
+        }
+        const handleSelectV2 = (val) => {
+          draftVote2 = val;
+          renderStanceCards('st-vote2-cards', draftVote2, handleSelectV2);
+          updateStage4DynamicPrompt();
+        };
+        renderStanceCards('st-vote2-cards', draftVote2, handleSelectV2);
+        updateStage4DynamicPrompt();
+        $('st-s4-saved-msg').classList.toggle('hidden', !myData.vote_2);
+      } else if (stage === 5) {
+        $('st-panel-stage5').classList.remove('hidden');
+        const resWrap = $('st-stage5-results-container');
+        resWrap.innerHTML = buildFinalResultsHtml(currentGroups, 'st');
+        bindMapToggleEvents(resWrap, 'st');
+        setTimeout(() => positionCornerBadges('st', currentGroups, activeMapRound), 40);
+      }
+
+      lastRenderedStudentStage = stage;
+    }
+
+    // -------------------- QR Code 與 CSV 匯出 --------------------
+    function getQrImageUrl(targetUrl) {
+      return `https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=10&data=${encodeURIComponent(targetUrl)}`;
+    }
+
+    function getBasePageUrl() {
+      if (window.location.href && window.location.href.startsWith('http')) {
+        return window.location.href.split('?')[0];
+      }
+      return 'https://example.github.io/four-corners/';
+    }
+
+    function initHomeQrCode() {
+      const baseUrl = getBasePageUrl();
+      $('input-home-qr-url').value = baseUrl;
+      updateHomeQrImage(baseUrl);
+    }
+
+    function updateHomeQrImage(url) {
+      const img = $('home-qr-img');
+      img.onerror = () => {
+        img.src = 'https://placehold.co/240x240/e2e8f0/475569?text=QR+Code';
+      };
+      img.src = getQrImageUrl(url);
+    }
+
+    function showQrProjectionModal(title, url, extraCode) {
+      const finalUrl = extraCode ? `${url.split('?')[0]}?code=${encodeURIComponent(extraCode)}` : url;
+      const codeHtml = extraCode
+        ? `<div class="text-center py-2 px-4 rounded-2xl bg-indigo-50 border border-indigo-200">
+             <div class="text-xs font-bold text-indigo-600">掃描後自動帶入場次代碼</div>
+             <div class="text-4xl font-black tracking-widest text-indigo-900 mt-0.5">${escapeHtml(extraCode)}</div>
+           </div>`
+        : '';
+      const html = `
+        <div class="flex flex-col items-center space-y-4">
+          ${codeHtml}
+          <img src="${getQrImageUrl(finalUrl)}" alt="QR Code" class="w-64 h-64 rounded-2xl border-2 border-slate-200 p-2 bg-white shadow-sm">
+          <div class="w-full text-center text-xs text-slate-500 break-all bg-slate-50 p-2.5 rounded-xl border border-slate-200">${escapeHtml(finalUrl)}</div>
+        </div>`;
+      openModal(title, html, [
+        {
+          label: '📋 複製網址',
+          className: 'px-4 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-bold',
+          onClick: () => {
+            const ta = document.createElement('textarea');
+            ta.value = finalUrl;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('已複製連結！', 'success');
+          }
+        },
+        { label: '關閉視窗', className: 'px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-bold' }
+      ]);
+    }
+
+    function exportCsvReport() {
+      if (!currentSession) return;
+      const headers = [
+        '場次代碼', '辯論題目', '組別',
+        '首次投票', '首次理由',
+        '印象最深刻組別', '印象最深刻意見', '印象深刻理由',
+        '二次投票', '立場變化判定', '二次投票反思理由'
+      ];
+      const lines = [headers.join(',')];
+      const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+      for (let g = 1; g <= 8; g++) {
+        const d = currentGroups[String(g)] || {};
+        const v1 = STANCES[d.vote_1] ? STANCES[d.vote_1].label : '';
+        const v2 = STANCES[d.vote_2] ? STANCES[d.vote_2].label : '';
+        const ch = analyzeChange(d.vote_1, d.vote_2).label;
+        lines.push([
+          csvCell(currentSession.session_id),
+          csvCell(currentSession.topic),
+          csvCell(`第 ${g} 組`),
+          csvCell(v1),
+          csvCell(d.reason_1),
+          csvCell(d.impressive_group ? `第 ${d.impressive_group} 組` : ''),
+          csvCell(d.impressive_opinion),
+          csvCell(d.impressive_reason),
+          csvCell(v2),
+          csvCell(ch),
+          csvCell(d.reason_2)
+        ].join(','));
+      }
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `四角辯論報表_${currentSession.session_id}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('已下載 CSV 報表（Excel 可直接開啟）', 'success');
+    }
+
+    async function fillDemoData() {
+      const demoGroups = {
+        '1': { group_number: 1, is_claimed: true, device_token: 'DEMO_1', vote_1: 4, reason_1: '我們這組投「非常贊成」，是因為我們最在乎學習自主權，理由是手機可以即時查資料與紀錄筆記。', impressive_group: 5, impressive_opinion: '第5組提到課堂分心會影響全班學習氣氛', impressive_reason: '我們原本只想到優點，沒注意到會干擾旁邊同學。', vote_2: 3, reason_2: '我們這組的立場決定：□維持立場  ☑調整為「大部分贊成」，因為仍贊成開放但應訂定上課收起規範。' },
+        '2': { group_number: 2, is_claimed: true, device_token: 'DEMO_2', vote_1: 3, reason_1: '我們這組投「大部分贊成」，是因為我們最在乎緊急聯絡安全，理由是放學與社團時間很需要聯繫家長。', impressive_group: 4, impressive_opinion: '第4組提出可以改用學校公用電話與導師協助', impressive_reason: '這個替代方案很務實，但仍覺得手機比較即時。', vote_2: 3, reason_2: '我們這組的立場決定：☑維持立場（大部分贊成）  □調整為......，因為只要下課才使用就能兼顧安全與專心。' },
+        '3': { group_number: 3, is_claimed: true, device_token: 'DEMO_3', vote_1: 2, reason_1: '我們這組投「大部分反對」，是因為我們最在乎上課專注度，理由是通知聲與遊戲很容易讓人分心。', impressive_group: 1, impressive_opinion: '第1組說未來數位時代本來就要學會自我管理', impressive_reason: '與其全面禁止，不如趁在學校練習自律更有幫助。', vote_2: 3, reason_2: '我們這組的立場決定：□維持立場  ☑調整為「大部分贊成」，因為被第1組的自律培養觀點說服。' },
+        '4': { group_number: 4, is_claimed: true, device_token: 'DEMO_4', vote_1: 1, reason_1: '我們這組投「非常反對」，是因為我們最在乎同儕真實互動，理由是下課大家都在滑手機就沒人聊天運動了。', impressive_group: 2, impressive_opinion: '第2組提到放學聯絡安全問題', impressive_reason: '了解家長會擔心，但校內上課期間還是應該統一保管。', vote_2: 2, reason_2: '我們這組的立場決定：□維持立場  ☑調整為「大部分反對」，因為同意放學後開放，但上課與下課仍不開放。' },
+        '5': { group_number: 5, is_claimed: true, device_token: 'DEMO_5', vote_1: 1, reason_1: '我們這組投「非常反對」，是因為我們最在乎網路霸凌與偷拍風險，理由是校園隱私很容易受侵害。', impressive_group: 1, impressive_opinion: '第1組強調數位素養需要從實作中學習', impressive_reason: '雖然認同要學自律，但隱私與霸凌風險太高。', vote_2: 1, reason_2: '我們這組的立場決定：☑維持立場（非常反對）  □調整為......，因為校園安全與隱私防護仍是最優先考量。' },
+        '6': { group_number: 6, is_claimed: true, device_token: 'DEMO_6', vote_1: 2, reason_1: '我們這組投「大部分反對」，是因為我們最在乎視力與睡眠健康，理由是學生已經用太多螢幕了。', impressive_group: 5, impressive_opinion: '第5組指出校園偷拍與隱私風險', impressive_reason: '除了健康之外，隱私問題更讓我們覺得不能全面開放。', vote_2: 1, reason_2: '我們這組的立場決定：□維持立場  ☑調整為「非常反對」，因為聽完第5組後更確定風險大於好處。' },
+        '7': { group_number: 7, is_claimed: true, device_token: 'DEMO_7', vote_1: 4, reason_1: '我們這組投「非常贊成」，是因為我們最在乎科技融入教學，理由是許多互動測驗與查詢工具都很方便。', impressive_group: 5, impressive_opinion: '第5組提到的隱私與網路霸凌風險', impressive_reason: '讓我們反思全面無條件開放確實會有管理漏洞。', vote_2: 2, reason_2: '我們這組的立場決定：□維持立場  ☑調整為「大部分反對」，因為應改由學校配發教學平板而非開放個人手機。' },
+        '8': { group_number: 8, is_claimed: true, device_token: 'DEMO_8', vote_1: 3, reason_1: '我們這組投「大部分贊成」，是因為我們最在乎信任與尊重，理由是給學生適當自由才能學會負責。', impressive_group: 3, impressive_opinion: '第3組提到分心問題需要明確規則搭配', impressive_reason: '很認同自由必須搭配班級公約才不會失控。', vote_2: 3, reason_2: '我們這組的立場決定：☑維持立場（大部分贊成）  □調整為......，因為支持在訂立班級公約的前提下開放。' }
+      };
+
+      setSyncIndicator(true);
+      try {
+        await DB.replaceAllGroups(currentSessionId, demoGroups);
+        showToast('8 組模擬資料已瞬間寫入雲端！', 'success');
+      } catch (err) {
+        showToast(`寫入失敗：${err.message}`, 'error');
+      } finally {
+        setSyncIndicator(false);
+      }
+    }
+
+    // -------------------- 事件綁定 --------------------
+    function bindEvents() {
+      $('modal-close-x').onclick = closeModal;
+      $('modal-overlay').onclick = (e) => { if (e.target === $('modal-overlay')) closeModal(); };
+
+      function leaveToHome() {
+        if (unsubscribeSession) {
+          unsubscribeSession();
+          unsubscribeSession = null;
+        }
+        currentRole = null;
+        currentSessionId = null;
+        currentSession = null;
+        currentGroups = {};
+        myGroupNumber = null;
+        lastRenderedStudentStage = null;
+        switchView('home');
+      }
+
+      $('btn-go-home').onclick = leaveToHome;
+      $('btn-leave-session').onclick = () => {
+        openModal('返回首頁', '確定要離開目前場次並返回首頁嗎？', [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold' },
+          { label: '確定離開', className: 'px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold', onClick: leaveToHome }
+        ]);
+      };
+
+      $('tab-teacher-create').onclick = () => {
+        $('panel-teacher-create').classList.remove('hidden');
+        $('panel-teacher-resume').classList.add('hidden');
+        $('tab-teacher-create').className = 'px-3 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition';
+        $('tab-teacher-resume').className = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+      };
+      $('tab-teacher-resume').onclick = () => {
+        $('panel-teacher-create').classList.add('hidden');
+        $('panel-teacher-resume').classList.remove('hidden');
+        $('tab-teacher-resume').className = 'px-3 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition';
+        $('tab-teacher-create').className = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition';
+      };
+
+      $('btn-update-home-qr').onclick = () => {
+        const url = $('input-home-qr-url').value.trim();
+        if (!url) { showToast('請先輸入有效的網址', 'error'); return; }
+        updateHomeQrImage(url);
+        showToast('首頁 QR Code 已更新！', 'success');
+      };
+      $('btn-enlarge-home-qr').onclick = () => {
+        const url = $('input-home-qr-url').value.trim() || getBasePageUrl();
+        showQrProjectionModal('📱 掃描 QR Code 進入四角辯論系統', url, null);
+      };
+
+      // 教師：建立新場次
+      $('btn-create-session').onclick = async () => {
+        const topic = $('input-topic').value.trim();
+        const pin = $('input-pin').value.trim() || '1234';
+        if (!topic) { showToast('請先輸入本次辯論題目', 'error'); return; }
+
+        const btn = $('btn-create-session');
+        btn.disabled = true;
+        btn.textContent = '建立場次中...';
+        try {
+          const created = await DB.createSession(topic, pin);
+          currentRole = 'teacher';
+          currentSessionId = created.session_id;
+          switchView('teacher');
+          applyIncomingDoc(created);
+          DB.subscribeSession(currentSessionId, applyIncomingDoc, (m) => showToast(m, 'error'));
+          showToast(`場次建立成功！代碼：${currentSessionId}`, 'success');
+        } catch (err) {
+          showToast(`建立場次失敗：${err.message}`, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '建立場次並開啟控台';
+        }
+      };
+
+      // 教師：返回舊場次
+      $('btn-resume-session').onclick = async () => {
+        const code = $('input-resume-code').value.trim().toUpperCase();
+        const pin = $('input-resume-pin').value.trim();
+        if (!code) { showToast('請輸入既有場次代碼', 'error'); return; }
+
+        const btn = $('btn-resume-session');
+        btn.disabled = true;
+        btn.textContent = '驗證中...';
+        try {
+          const data = await DB.getSessionOnce(code);
+          if (String(data.teacher_pin) !== String(pin)) {
+            showToast('教師控台密碼錯誤！', 'error');
+            return;
+          }
+          currentRole = 'teacher';
+          currentSessionId = data.session_id;
+          switchView('teacher');
+          applyIncomingDoc(data);
+          DB.subscribeSession(currentSessionId, applyIncomingDoc, (m) => showToast(m, 'error'));
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '驗證並進入教師控台';
+        }
+      };
+
+      // 學生：加入場次
+      $('btn-student-join').onclick = async () => {
+        const code = $('input-student-code').value.trim().toUpperCase();
+        if (!code) { showToast('請輸入老師大螢幕上的 4 碼場次代碼', 'error'); return; }
+
+        const btn = $('btn-student-join');
+        btn.disabled = true;
+        btn.textContent = '連線場次中...';
+        try {
+          const data = await DB.getSessionOnce(code);
+          currentRole = 'student';
+          currentSessionId = data.session_id;
+          myGroupNumber = null;
+          lastRenderedStudentStage = null;
+          switchView('student');
+          applyIncomingDoc(data);
+          DB.subscribeSession(currentSessionId, applyIncomingDoc, (m) => showToast(m, 'error'));
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '進入場次選擇組別 ➔';
+        }
+      };
+
+      $('btn-tc-qr').onclick = () => {
+        const url = $('input-home-qr-url').value.trim() || getBasePageUrl();
+        showQrProjectionModal('📱 學生平板連線 QR Code', url, currentSessionId);
+      };
+      $('btn-tc-demo').onclick = () => {
+        openModal('模擬填入 8 組測試資料', '系統將立即寫入第 1～8 組的首次投票、印象意見與二次投票範例資料，方便您直接預覽全流程與移動動畫。確定執行嗎？', [
+          { label: '取消', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold' },
+          { label: '立即模擬填入', className: 'px-4 py-2 rounded-xl bg-amber-500 text-white text-sm font-bold', onClick: fillDemoData }
+        ]);
+      };
+      $('btn-tc-export').onclick = exportCsvReport;
+
+      // 學生：確認登錄組別
+      $('btn-st-claim-group').onclick = () => {
+        const val = Number($('st-group-select').value);
+        if (!val) { showToast('請先從下拉選單選擇你們的組別', 'error'); return; }
+        openModal('確認組別身分', `確定要以「<strong>第 ${val} 組</strong>」的身分進入本次辯論嗎？`, [
+          { label: '重新選擇', className: 'px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold' },
+          {
+            label: '確定進入',
+            className: 'px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold',
+            onClick: async () => {
+              setSyncIndicator(true);
+              try {
+                myGroupNumber = val;
+                await DB.updateGroupFields(currentSessionId, val, {
+                  is_claimed: true,
+                  device_token: myDeviceToken
+                });
+                showToast(`已登錄第 ${val} 組！`, 'success');
+              } catch (err) {
+                myGroupNumber = null;
+                showToast(`登錄失敗：${err.message}`, 'error');
+              } finally {
+                setSyncIndicator(false);
+              }
+            }
+          }
+        ]);
+      };
+
+      // 學生階段 1：一鍵帶入句型與送出
+      $('btn-insert-tpl-s1').onclick = () => {
+        const stanceText = (draftVote1 && STANCES[draftVote1]) ? `「${STANCES[draftVote1].label}」` : '......';
+        const tpl = `我們這組投${stanceText}，是因為我們最在乎......，理由是......。`;
+        const ta = $('st-reason1-input');
+        ta.value = ta.value.trim() ? `${ta.value.trim()}\n${tpl}` : tpl;
+        ta.focus();
+      };
+
+      $('btn-st-submit-s1').onclick = async () => {
+        const reason = $('st-reason1-input').value.trim();
+        if (!draftVote1) { showToast('請先點選上方的立場選項', 'error'); return; }
+        if (!reason) { showToast('請寫下你們投票的理由', 'error'); return; }
+
+        const btn = $('btn-st-submit-s1');
+        btn.disabled = true;
+        btn.textContent = '送出中...';
+        setSyncIndicator(true);
+        try {
+          await DB.updateGroupFields(currentSessionId, myGroupNumber, {
+            vote_1: draftVote1,
+            reason_1: reason
+          });
+          btn.textContent = '更新第一次投票與理由';
+          $('st-s1-saved-msg').classList.remove('hidden');
+          showToast('第一次投票與理由已送出！', 'success');
+        } catch (err) {
+          btn.textContent = '送出第一次投票與理由';
+          showToast(`送出失敗：${err.message}`, 'error');
+        } finally {
+          btn.disabled = false;
+          setSyncIndicator(false);
+        }
+      };
+
+      $('btn-toggle-ref-s1').onclick = () => $('st-ref-s1-list').classList.toggle('hidden');
+
+      // 學生階段 2：送出印象深刻意見
+      $('btn-st-submit-s2').onclick = async () => {
+        const impGroup = Number($('st-imp-group-select').value);
+        const impOpinion = $('st-imp-opinion-input').value.trim();
+        const impReason = $('st-imp-reason-input').value.trim();
+        if (!impGroup) { showToast('請選擇印象最深刻的是第幾組', 'error'); return; }
+        if (!impOpinion || !impReason) { showToast('請完整填寫印象深刻的意見與理由', 'error'); return; }
+
+        const btn = $('btn-st-submit-s2');
+        btn.disabled = true;
+        btn.textContent = '送出中...';
+        setSyncIndicator(true);
+        try {
+          await DB.updateGroupFields(currentSessionId, myGroupNumber, {
+            impressive_group: impGroup,
+            impressive_opinion: impOpinion,
+            impressive_reason: impReason
+          });
+          btn.textContent = '更新印象最深刻的意見';
+          $('st-s2-saved-msg').classList.remove('hidden');
+          showToast('觀摩回饋已送出！', 'success');
+        } catch (err) {
+          btn.textContent = '送出印象最深刻的意見';
+          showToast(`送出失敗：${err.message}`, 'error');
+        } finally {
+          btn.disabled = false;
+          setSyncIndicator(false);
+        }
+      };
+
+      // 學生階段 4：一鍵帶入句型與送出
+      $('btn-insert-tpl-s4').onclick = () => {
+        let tpl = '我們這組的立場決定：□維持立場  □調整為......，因為......。';
+        const myData = currentGroups[String(myGroupNumber)] || {};
+        if (draftVote2 && STANCES[draftVote2] && myData.vote_1) {
+          if (draftVote2 === myData.vote_1) {
+            tpl = `我們這組的立場決定：☑維持立場（${STANCES[draftVote2].label}）  □調整為......，因為......。`;
+          } else {
+            tpl = `我們這組的立場決定：□維持立場  ☑調整為「${STANCES[draftVote2].label}」，因為......。`;
+          }
+        }
+        const ta = $('st-reason2-input');
+        ta.value = ta.value.trim() ? `${ta.value.trim()}\n${tpl}` : tpl;
+        ta.focus();
+      };
+
+      $('btn-st-submit-s4').onclick = async () => {
+        const reason2 = $('st-reason2-input').value.trim();
+        if (!draftVote2) { showToast('請先點選上方的第二次投票立場', 'error'); return; }
+        if (!reason2) { showToast('請寫下改變或不改變立場的理由', 'error'); return; }
+
+        const btn = $('btn-st-submit-s4');
+        btn.disabled = true;
+        btn.textContent = '送出中...';
+        setSyncIndicator(true);
+        try {
+          await DB.updateGroupFields(currentSessionId, myGroupNumber, {
+            vote_2: draftVote2,
+            reason_2: reason2
+          });
+          btn.textContent = '更新第二次投票與反思理由';
+          $('st-s4-saved-msg').classList.remove('hidden');
+          showToast('第二次投票與反思已送出！', 'success');
+        } catch (err) {
+          btn.textContent = '送出第二次投票與反思理由';
+          showToast(`送出失敗：${err.message}`, 'error');
+        } finally {
+          btn.disabled = false;
+          setSyncIndicator(false);
+        }
+      };
+    }
+
+    // -------------------- 啟動初始化（優先完成匿名認證） --------------------
+    async function initApp() {
+      initHomeQrCode();
+      bindEvents();
+      switchView('home');
+
+      // 若網址帶有 ?code=XXXX，自動填入學生加入代碼框
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlCode = params.get('code');
+        if (urlCode) {
+          $('input-student-code').value = urlCode.trim().toUpperCase();
+        }
+      } catch (e) {}
+
+      if (activeFirebaseConfig) {
+        try {
+          fbApp = initializeApp(activeFirebaseConfig);
+          auth = getAuth(fbApp);
+          db = getFirestore(fbApp);
+
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            currentUser = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          }
+
+          if (currentUser && currentUser.uid) {
+            myDeviceToken = currentUser.uid;
+          }
+          useFirestore = true;
+          $('conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-500';
+          $('conn-text').textContent = 'Firebase Firestore 即時推播模式已就緒';
+        } catch (err) {
+          console.error('Firebase 初始化失敗:', err);
+          useFirestore = false;
+          $('conn-dot').className = 'w-2 h-2 rounded-full bg-rose-500';
+          $('conn-text').textContent = '雲端連線失敗（切換為單機預覽模式）';
+          showToast(`Firebase 連線失敗：${err.message}`, 'error');
+        }
+      } else {
+        useFirestore = false;
+        $('config-warning-banner').classList.remove('hidden');
+        $('conn-dot').className = 'w-2 h-2 rounded-full bg-indigo-500';
+        $('conn-text').textContent = '單機預覽模式（填入 Firebase 設定即啟用即時同步）';
+      }
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
